@@ -12,9 +12,10 @@ router = Router()
 async def start(message: Message) -> None:
     name = message.from_user.first_name if message.from_user else "друже"
     await message.answer(
-        f"Привіт, {name}! Я показую графік відключень ЦЕК для черги 5.2. Кнопки внизу, /help покаже команди.",
+        f"Привіт, {name}! Кнопки внизу, /help покаже команди.",
         reply_markup=keyboards.main_keyboard(),
     )
+    await send_light(message)
 
 
 @router.message(Command("help"))
@@ -25,9 +26,7 @@ async def help_(message: Message) -> None:
     )
 
 
-@router.message(Command("light"))
-@router.message(F.text == keyboards.LIGHT)
-async def light(message: Message) -> None:
+async def send_light(message: Message) -> None:
     kb = keyboards.main_keyboard()
     try:
         items = await cek.fetch_latest()
@@ -35,6 +34,12 @@ async def light(message: Message) -> None:
         await message.answer("Не вдалося отримати дані з @cek_info. Спробуйте пізніше.", reply_markup=kb)
         return
     await message.answer(cek.format_reply(items), disable_web_page_preview=True, reply_markup=kb)
+
+
+@router.message(Command("light"))
+@router.message(F.text == keyboards.LIGHT)
+async def light(message: Message) -> None:
+    await send_light(message)
 
 
 @router.message(Command("subscribe"))

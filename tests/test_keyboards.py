@@ -64,9 +64,32 @@ def test_actions_attach_keyboard(tmp_path):
     run(handlers.subscribe(m, st))
     run(handlers.unsubscribe(m, st))
     run(handlers.unsubscribe(m, st))
-    run(handlers.start(m))
     run(handlers.help_(m))
     run(handlers.hint(m))
     assert all(kw.get("reply_markup") is not None for _, kw in m.answers)
-    assert len(m.answers) == 7
-    assert "Кнопки" in m.answers[4][0] and "Скористайтеся кнопками" in m.answers[6][0]
+    assert len(m.answers) == 6
+    assert "Скористайтеся кнопками" in m.answers[5][0]
+
+
+def test_start_sends_greeting_then_light(monkeypatch):
+    async def fake_fetch():
+        return []
+
+    monkeypatch.setattr(handlers.cek, "fetch_latest", fake_fetch)
+    start_msg, light_msg = FakeMessage(), FakeMessage()
+    run(handlers.start(start_msg))
+    run(handlers.light(light_msg))
+    assert len(start_msg.answers) == 2 and len(light_msg.answers) == 1
+    assert "Кнопки" in start_msg.answers[0][0]
+    assert start_msg.answers[0][1].get("reply_markup") is not None
+    assert start_msg.answers[1][0] == light_msg.answers[0][0]
+
+
+def test_start_light_error_is_message_not_traceback(monkeypatch):
+    async def boom():
+        raise handlers.cek.CekError("x")
+
+    monkeypatch.setattr(handlers.cek, "fetch_latest", boom)
+    m = FakeMessage()
+    run(handlers.start(m))
+    assert len(m.answers) == 2 and "Не вдалося" in m.answers[1][0]
