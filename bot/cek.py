@@ -51,6 +51,21 @@ def is_dnipro_notice(text: str) -> bool:
     return bool(DNIPRO_RE.search(text))
 
 
+EMERGENCY_RE = re.compile(
+    r"аварійн\w*\s+відключ|екстрен\w*\s+(?:аварійн|відключ)"
+    r"|графіки\s+погодинних\s+відключень\s+не\s+діють|припинилася\s+подача\s+електроенергії",
+    re.IGNORECASE,
+)
+
+
+def is_emergency(post: Post) -> bool:
+    return is_dnipro_notice(post.text) and bool(EMERGENCY_RE.search(post.text))
+
+
+def find_emergency(posts: list[Post]) -> Post | None:
+    return max((p for p in posts if is_emergency(p)), key=lambda p: p.id, default=None)
+
+
 def mentions_other_city(text: str) -> bool:
     return any(not c.upper().startswith("ДНІПРО") for c in CITY_RE.findall(text))
 
@@ -108,7 +123,7 @@ async def fetch_page(session: aiohttp.ClientSession, url: str) -> str:
         return await resp.text()
 
 
-async def fetch_posts(need_notice: bool = True) -> list[Post]:
+async def fetch_posts(need_notice: bool = True, need_emergency: bool = False) -> list[Post]:
     timeout = aiohttp.ClientTimeout(total=15)
     posts: list[Post] = []
     try:
@@ -119,7 +134,11 @@ async def fetch_posts(need_notice: bool = True) -> list[Post]:
                     break
                 page = await fetch_page(session, url)
                 posts += parse_posts(page)
-                if find_queue_post(posts) and (not need_notice or find_dnipro_notice(posts)):
+                if (
+                    find_queue_post(posts)
+                    and (not need_notice or find_dnipro_notice(posts))
+                    and (not need_emergency or find_emergency(posts))
+                ):
                     break
                 url = prev_page_url(page)
     except (aiohttp.ClientError, TimeoutError) as e:
@@ -129,6 +148,10 @@ async def fetch_posts(need_notice: bool = True) -> list[Post]:
 
 async def fetch_latest() -> list[tuple[Post, str]]:
     return select(await fetch_posts())
+
+
+async def fetch_cycle_posts() -> list[Post]:
+    return await fetch_posts(need_notice=False, need_emergency=True)
 
 
 async def fetch_schedule() -> tuple[Post, str] | None:
@@ -174,6 +197,17 @@ def format_notice(post: Post, text: str, limit: int) -> str:
         part = f"{head}{html.escape(text)}\n{link}"
         if len(part) <= limit or not text:
             return part
+        text = text[: int(len(text) * 0.9) - len(NOTE)].rstrip() + NOTE
+
+
+def format_emergency(post: Post, limit: int = 4096) -> str:
+    head = f"<b>⚠️ АВАРІЙНІ ВІДКЛЮЧЕННЯ (Дніпро)</b>\n({post.date:%d.%m.%Y %H:%M})\n\n"
+    tail = f"\n\nhttps://t.me/cek_info/{post.id}"
+    text = post.text
+    while True:
+        msg = head + html.escape(text) + tail
+        if len(msg) <= limit or not text:
+            return msg
         text = text[: int(len(text) * 0.9) - len(NOTE)].rstrip() + NOTE
 
 

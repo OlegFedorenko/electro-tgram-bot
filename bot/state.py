@@ -11,6 +11,7 @@ class State:
         self.path = Path(path)
         self.subscribers: set[int] = set()
         self.last_post_id: int | None = None
+        self.last_emergency_post_id: int | None = None
         self._load()
 
     def _load(self) -> None:
@@ -19,10 +20,14 @@ class State:
         data = json.loads(self.path.read_text(encoding="utf-8"))
         self.subscribers = {int(c) for c in data.get("subscribers", [])}
         self.last_post_id = data.get("last_post_id")
+        self.last_emergency_post_id = data.get("last_emergency_post_id")
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"subscribers": sorted(self.subscribers), "last_post_id": self.last_post_id}
+        payload = {
+            "subscribers": sorted(self.subscribers), "last_post_id": self.last_post_id,
+            "last_emergency_post_id": self.last_emergency_post_id,
+        }
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".state-", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:

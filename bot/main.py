@@ -37,7 +37,7 @@ async def on_startup(bot: Bot, dispatcher: Dispatcher, state: State, interval: f
             raise
 
     dispatcher["notifier_task"] = asyncio.create_task(
-        notifier.run_loop(state, cek.fetch_schedule, send, interval)
+        notifier.run_loop(state, cek.fetch_cycle_posts, send, interval)
     )
 
 
