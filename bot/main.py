@@ -7,7 +7,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from dotenv import load_dotenv
 
-from bot import cek, keyboards, notifier
+from bot import cek, commands, notifier
 from bot.handlers import router
 from bot.state import State
 
@@ -23,7 +23,7 @@ def get_interval() -> float:
 
 
 async def on_startup(bot: Bot, dispatcher: Dispatcher, state: State, interval: float) -> None:
-    await bot.set_my_commands(keyboards.COMMANDS)
+    await bot.set_my_commands(commands.COMMANDS)
 
     async def send(chat_id: int, text: str) -> None:
         try:

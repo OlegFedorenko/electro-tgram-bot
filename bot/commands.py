@@ -1,8 +1,4 @@
-from aiogram.types import BotCommand, KeyboardButton, ReplyKeyboardMarkup
-
-LIGHT = "⚡ Графік 5.2"
-SUBSCRIBE = "🔔 Підписатися"
-UNSUBSCRIBE = "🔕 Відписатися"
+from aiogram.types import BotCommand
 
 COMMANDS = [
     BotCommand(command="start", description="Привітання"),
@@ -11,11 +7,3 @@ COMMANDS = [
     BotCommand(command="subscribe", description="Сповіщати про новий графік"),
     BotCommand(command="unsubscribe", description="Вимкнути сповіщення"),
 ]
-
-
-def main_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=LIGHT)], [KeyboardButton(text=SUBSCRIBE), KeyboardButton(text=UNSUBSCRIBE)]],
-        resize_keyboard=True,
-        is_persistent=True,
-    )
