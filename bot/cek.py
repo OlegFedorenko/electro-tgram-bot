@@ -102,7 +102,7 @@ async def fetch_page(session: aiohttp.ClientSession, url: str) -> str:
         return await resp.text()
 
 
-async def fetch_latest() -> list[tuple[Post, str]]:
+async def fetch_posts(need_notice: bool = True) -> list[Post]:
     timeout = aiohttp.ClientTimeout(total=15)
     posts: list[Post] = []
     try:
@@ -113,12 +113,20 @@ async def fetch_latest() -> list[tuple[Post, str]]:
                     break
                 page = await fetch_page(session, url)
                 posts += parse_posts(page)
-                if find_queue_post(posts) and find_dnipro_notice(posts):
+                if find_queue_post(posts) and (not need_notice or find_dnipro_notice(posts)):
                     break
                 url = prev_page_url(page)
     except (aiohttp.ClientError, TimeoutError) as e:
         raise CekError(str(e)) from e
-    return select(posts)
+    return posts
+
+
+async def fetch_latest() -> list[tuple[Post, str]]:
+    return select(await fetch_posts())
+
+
+async def fetch_schedule() -> tuple[Post, str] | None:
+    return find_queue_post(await fetch_posts(need_notice=False))
 
 
 def format_reply(items: list[tuple[Post, str]], limit: int = 4096) -> str:
