@@ -1,0 +1,130 @@
+import html
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+CHANNEL_URL = "https://t.me/s/cek_info"
+USER_AGENT = "Mozilla/5.0 (compatible; telegram-bot-light/1.0)"
+MAX_PAGES = 3
+KYIV = ZoneInfo("Europe/Kyiv")
+
+QUEUE_RE = re.compile(r"(?<![\d.])5\.2(?!\d)")
+CITY_RE = re.compile(r"\bм\.\s*([A-Za-zА-ЯІЇЄҐа-яіїєґ'’-]+(?:\s+[А-ЯІЇЄҐ]{2,})?)")
+DNIPRO_RE = re.compile(r"м\.\s*Дніпро(?!вськ)", re.IGNORECASE)
+PREV_RE = re.compile(r'<link rel="prev" href="([^"]+)"')
+
+
+@dataclass
+class Post:
+    id: int
+    date: datetime
+    text: str
+
+
+class CekError(Exception):
+    pass
+
+
+def parse_posts(page: str) -> list[Post]:
+    posts = []
+    for chunk in page.split("tgme_widget_message_wrap")[1:]:
+        pid = re.search(r'data-post="[^"/]+/(\d+)"', chunk)
+        date = re.search(r'<time datetime="([^"]+)"', chunk)
+        body = re.search(r'tgme_widget_message_text[^>]*>(.*?)</div>', chunk, re.S)
+        if not (pid and date and body):
+            continue
+        raw = re.sub(r"<br\s*/?>", "\n", body.group(1))
+        text = html.unescape(re.sub(r"<[^>]+>", "", raw)).replace("\xa0", " ").strip()
+        posts.append(Post(int(pid.group(1)), datetime.fromisoformat(date.group(1)).astimezone(KYIV), text))
+    return posts
+
+
+def prev_page_url(page: str) -> str | None:
+    m = PREV_RE.search(page)
+    return "https://t.me" + html.unescape(m.group(1)) if m else None
+
+
+def is_dnipro_notice(text: str) -> bool:
+    return bool(DNIPRO_RE.search(text))
+
+
+def mentions_other_city(text: str) -> bool:
+    return any(not c.upper().startswith("ДНІПРО") for c in CITY_RE.findall(text))
+
+
+def queue_section(text: str) -> str | None:
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if "черг" in line.lower() and QUEUE_RE.search(line):
+            end = i + 1
+            while end < len(lines) and lines[end].strip():
+                end += 1
+            block = "\n".join(lines[i:end])
+            head = re.split(r"\n[🔹📌]", text, maxsplit=1)[0].strip()
+            return block if head == block or i == 0 else f"{head}\n\n{block}"
+    return None
+
+
+def find_queue_post(posts: list[Post]) -> tuple[Post, str] | None:
+    for post in sorted(posts, key=lambda p: p.id, reverse=True):
+        if mentions_other_city(post.text):
+            continue
+        section = queue_section(post.text)
+        if section:
+            return post, section
+    return None
+
+
+def find_dnipro_notice(posts: list[Post]) -> Post | None:
+    for post in sorted(posts, key=lambda p: p.id, reverse=True):
+        if is_dnipro_notice(post.text):
+            return post
+    return None
+
+
+def select(posts: list[Post]) -> list[tuple[Post, str]]:
+    result = []
+    schedule = find_queue_post(posts)
+    notice = find_dnipro_notice(posts)
+    if notice and (not schedule or notice.id > schedule[0].id):
+        result.append((notice, notice.text))
+    if schedule:
+        result.append(schedule)
+    return result
+
+
+async def fetch_page(session: aiohttp.ClientSession, url: str) -> str:
+    async with session.get(url) as resp:
+        resp.raise_for_status()
+        return await resp.text()
+
+
+async def fetch_latest() -> list[tuple[Post, str]]:
+    timeout = aiohttp.ClientTimeout(total=15)
+    posts: list[Post] = []
+    try:
+        async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": USER_AGENT}) as session:
+            url: str | None = CHANNEL_URL
+            for _ in range(MAX_PAGES):
+                if not url:
+                    break
+                page = await fetch_page(session, url)
+                posts += parse_posts(page)
+                if find_queue_post(posts) and find_dnipro_notice(posts):
+                    break
+                url = prev_page_url(page)
+    except (aiohttp.ClientError, TimeoutError) as e:
+        raise CekError(str(e)) from e
+    return select(posts)
+
+
+def format_reply(items: list[tuple[Post, str]], limit: int = 4096) -> str:
+    if not items:
+        return "Нічого не знайдено про відключення для Дніпра, черга 5.2."
+    parts = [f"{p.date:%d.%m.%Y %H:%M}\n{text}\nhttps://t.me/cek_info/{p.id}" for p, text in items]
+    msg = "\n\n---\n\n".join(parts)
+    note = "\n\n(текст скорочено)"
+    return msg if len(msg) <= limit else msg[: limit - len(note)] + note
