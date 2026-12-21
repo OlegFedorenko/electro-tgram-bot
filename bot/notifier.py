@@ -56,7 +56,7 @@ async def check_emergency_once(state: State, fetch: FetchEmergency, send: Send) 
         return 0
     if not is_new(state.last_emergency_post_id, post.id):
         return 0
-    sent = await broadcast(state, cek.format_emergency(post), send)
+    sent = await broadcast(state, cek.format_emergency_short(post) or cek.format_emergency(post), send)
     state.last_emergency_post_id = post.id
     state.save()
     return sent

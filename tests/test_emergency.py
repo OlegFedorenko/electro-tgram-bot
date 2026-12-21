@@ -95,7 +95,7 @@ def test_first_run_silent_then_new_post_sent_once(tmp_path):
     assert run(notifier.check_emergency_once(s, fetch_of(old), sender)) == 0
     assert sender.calls == [] and State(path).last_emergency_post_id == 10
     assert run(notifier.check_emergency_once(s, fetch_of(new), sender)) == 1
-    assert "<b>⚠️" in sender.calls[0][1]
+    assert sender.calls[0][1] == cek.EMERGENCY_OFF_TEXT
     s2 = State(path)
     assert run(notifier.check_emergency_once(s2, fetch_of(new), sender)) == 0
     assert len(sender.calls) == 1
@@ -142,3 +142,37 @@ def test_cycle_one_fetch_serves_both_and_failure_isolated(tmp_path):
     assert s.last_emergency_post_id == 4625 and s.last_post_id == 4630
 
     run(notifier.check_cycle(s, fetch_of(cek.CekError("net")), Sender()))
+
+
+ON_QUOTE = '📢 Шановні споживачі м.Дніпро‼️ За командою диспетчерського центру НЕК "Укренерго" застосовуються ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ‼️ ГРАФІКИ ПОГОДИННИХ ВІДКЛЮЧЕНЬ не діють‼️'
+OFF_QUOTE = '📢 Шановні споживачі м.Дніпро! Повідомляємо, що за командою диспетчерського центру НЕК "Укренерго" скасовуються ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ‼️ Повертаємося до ГРАФІКІВ ПОГОДИННИХ ВІДКЛЮЧЕНЬ‼️'
+
+
+def test_kind_and_exact_strings():
+    assert cek.emergency_kind(post(ON_QUOTE)) == "on"
+    assert cek.emergency_kind(post(OFF_QUOTE)) == "off"
+    assert cek.format_emergency_short(post(ON_QUOTE)) == "📢 УВАГА ⚠️ ЗАСТОСОВАНІ ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ ❌"
+    assert cek.format_emergency_short(post(OFF_QUOTE)) == "📢 УВАГА ⚠️ ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ СКАСОВАНО ❎"
+    assert cek.emergency_kind(next(p for p in POSTS if p.id == 4625)) == "on"
+    assert cek.emergency_kind(post(EMERGENCY_TXT)) == "on" and cek.emergency_kind(post(CANCEL_TXT)) == "off"
+
+
+def test_kind_edge_cases():
+    assert cek.emergency_kind(post(OUTAGE)) is None and cek.format_emergency_short(post(OUTAGE)) is None
+    assert cek.emergency_kind(post("м.Дніпро")) is None
+    mixed_off = "м.Дніпро скасовуються екстрені відключення, графіки погодинних відключень не діють"
+    assert cek.emergency_kind(post(mixed_off)) == "off"
+    mixed_on = "м.Дніпро застосовуються аварійні відключення. Повертаємося до графіків завтра"
+    assert cek.emergency_kind(post(mixed_on)) == "on"
+    assert cek.emergency_kind(post("Повертаємося до графіків погодинних відключень")) == "off"
+
+
+def test_notifier_sends_short_and_falls_back_to_full(tmp_path):
+    s = State(tmp_path / "s.json")
+    s.subscribe(1)
+    s.last_emergency_post_id = 1
+    sender = Sender()
+    run(notifier.check_emergency_once(s, fetch_of(post(ON_QUOTE, 2)), sender))
+    run(notifier.check_emergency_once(s, fetch_of(post(OUTAGE, 3)), sender))
+    assert sender.calls[0][1] == cek.EMERGENCY_ON_TEXT
+    assert sender.calls[1][1].startswith("<b>⚠️ АВАРІЙНІ ВІДКЛЮЧЕННЯ (Дніпро)</b>") and "Припинилася" in sender.calls[1][1]

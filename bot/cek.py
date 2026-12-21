@@ -62,6 +62,29 @@ def is_emergency(post: Post) -> bool:
     return is_dnipro_notice(post.text) and bool(EMERGENCY_RE.search(post.text))
 
 
+EMERGENCY_ON_TEXT = "📢 УВАГА ⚠️ ЗАСТОСОВАНІ ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ ❌"
+EMERGENCY_OFF_TEXT = "📢 УВАГА ⚠️ ЕКСТРЕНІ АВАРІЙНІ ВІДКЛЮЧЕННЯ СКАСОВАНО ❎"
+_KIND_WORDS_RE = re.compile(r"екстрен|аварійн")
+
+
+def emergency_kind(post: Post) -> str | None:
+    low = post.text.lower()
+    words = bool(_KIND_WORDS_RE.search(low))
+    cancelled = "скасов" in low and words
+    off = cancelled or "повертаємося до графіків" in low
+    on = ("застосову" in low and words) or "графіки погодинних відключень не діють" in low
+    if off and on:
+        return "off" if "скасов" in low else "on"
+    if off:
+        return "off"
+    return "on" if on else None
+
+
+def format_emergency_short(post: Post) -> str | None:
+    kind = emergency_kind(post)
+    return {"on": EMERGENCY_ON_TEXT, "off": EMERGENCY_OFF_TEXT}.get(kind)
+
+
 def find_emergency(posts: list[Post]) -> Post | None:
     return max((p for p in posts if is_emergency(p)), key=lambda p: p.id, default=None)
 
