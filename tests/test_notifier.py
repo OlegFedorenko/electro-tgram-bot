@@ -43,11 +43,10 @@ def test_is_new():
     assert not notifier.is_new(6, 5)
 
 
-def test_build_message():
+def test_build_message_is_schedule_template_without_prefix():
     msg = notifier.build_message(*SCHEDULE)
-    assert msg.startswith("Новий графік для черги 5.2")
-    assert "Черга 5.2" in msg and "https://t.me/cek_info/4631" in msg and "20.12.2026" in msg
-    assert len(msg) <= 4096
+    assert msg == cek.format_schedule(SCHEDULE[0])
+    assert msg.startswith("<b>ЧЕРГА 5.2</b>") and "Новий графік" not in msg
 
 
 def test_state_roundtrip_and_idempotence(tmp_path):

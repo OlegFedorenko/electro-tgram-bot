@@ -1,4 +1,5 @@
 from aiogram import Router
+from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, ReplyKeyboardRemove
 
@@ -31,7 +32,7 @@ async def send_light(message: Message) -> None:
     except cek.CekError:
         await message.answer("Не вдалося отримати дані з @cek_info. Спробуйте пізніше.")
         return
-    await message.answer(cek.format_reply(items), disable_web_page_preview=True)
+    await message.answer(cek.format_reply(items), parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 @router.message(Command("light"))

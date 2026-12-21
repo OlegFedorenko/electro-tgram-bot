@@ -55,17 +55,23 @@ def mentions_other_city(text: str) -> bool:
     return any(not c.upper().startswith("ДНІПРО") for c in CITY_RE.findall(text))
 
 
-def queue_section(text: str) -> str | None:
+def queue_block(text: str) -> str | None:
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if "черг" in line.lower() and QUEUE_RE.search(line):
             end = i + 1
             while end < len(lines) and lines[end].strip():
                 end += 1
-            block = "\n".join(lines[i:end])
-            head = re.split(r"\n[🔹📌]", text, maxsplit=1)[0].strip()
-            return block if head == block or i == 0 else f"{head}\n\n{block}"
+            return "\n".join(lines[i:end])
     return None
+
+
+def queue_section(text: str) -> str | None:
+    block = queue_block(text)
+    if block is None:
+        return None
+    head = re.split(r"\n[🔹📌]", text, maxsplit=1)[0].strip()
+    return block if head == block or text.startswith(block) else f"{head}\n\n{block}"
 
 
 def find_queue_post(posts: list[Post]) -> tuple[Post, str] | None:
@@ -129,10 +135,55 @@ async def fetch_schedule() -> tuple[Post, str] | None:
     return find_queue_post(await fetch_posts(need_notice=False))
 
 
+DATE_RE = re.compile(
+    r"(?<!\d)(\d{1,2})\s+(СІЧНЯ|ЛЮТОГО|БЕРЕЗНЯ|КВІТНЯ|ТРАВНЯ|ЧЕРВНЯ|ЛИПНЯ|СЕРПНЯ|ВЕРЕСНЯ|ЖОВТНЯ|ЛИСТОПАДА|ГРУДНЯ)(?!\w)",
+    re.IGNORECASE,
+)
+TIME_RE = re.compile(r"\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}")
+NOTE = "\n\n(текст скорочено)"
+
+
+def target_date(text: str) -> str | None:
+    intro = re.split(r"\n[🔹📌]", text, maxsplit=1)[0]
+    m = DATE_RE.search(intro)
+    return f"{m.group(1)} {m.group(2).upper()}" if m else None
+
+
+def format_schedule(post: Post, limit: int = 4096) -> str | None:
+    block = queue_block(post.text)
+    if block is None:
+        return None
+    times = TIME_RE.findall(block) or [ln.strip() for ln in block.split("\n")[1:] if ln.strip()]
+    link = f"https://t.me/cek_info/{post.id}"
+    top = f"<b>ЧЕРГА 5.2</b>\n({post.date:%d.%m.%Y %H:%M})\n\n"
+    day = target_date(post.text)
+    if day:
+        top += f"🔹 {html.escape(day)}:\n\n"
+    tail = f"\n\n{link}"
+    body = "\n".join(html.escape(t) for t in times)
+    if len(top) + len(body) + len(tail) > limit:
+        room = limit - len(top) - len(tail) - len(NOTE)
+        body = body[: max(room, 0)].rsplit("\n", 1)[0] + NOTE
+    return top + body + tail
+
+
+def format_notice(post: Post, text: str, limit: int) -> str:
+    link = f"https://t.me/cek_info/{post.id}"
+    head = f"{post.date:%d.%m.%Y %H:%M}\n"
+    while True:
+        part = f"{head}{html.escape(text)}\n{link}"
+        if len(part) <= limit or not text:
+            return part
+        text = text[: int(len(text) * 0.9) - len(NOTE)].rstrip() + NOTE
+
+
 def format_reply(items: list[tuple[Post, str]], limit: int = 4096) -> str:
     if not items:
         return "Нічого не знайдено про відключення для Дніпра, черга 5.2."
-    parts = [f"{p.date:%d.%m.%Y %H:%M}\n{text}\nhttps://t.me/cek_info/{p.id}" for p, text in items]
-    msg = "\n\n---\n\n".join(parts)
-    note = "\n\n(текст скорочено)"
-    return msg if len(msg) <= limit else msg[: limit - len(note)] + note
+    sep = "\n\n---\n\n"
+    parts: list[str] = []
+    for post, text in items:
+        schedule = None if is_dnipro_notice(post.text) else format_schedule(post, limit)
+        remaining = limit - len(sep) * (len(items) - 1)
+        parts.append(schedule or format_notice(post, text, remaining // len(items)))
+    return sep.join(parts)

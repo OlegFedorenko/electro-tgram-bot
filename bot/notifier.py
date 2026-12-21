@@ -7,8 +7,6 @@ from bot.state import State
 
 log = logging.getLogger(__name__)
 
-PREFIX = "Новий графік для черги 5.2\n\n"
-
 Fetch = Callable[[], Awaitable[tuple[cek.Post, str] | None]]
 Send = Callable[[int, str], Awaitable[None]]
 
@@ -22,7 +20,7 @@ def is_new(last_post_id: int | None, post_id: int) -> bool:
 
 
 def build_message(post: cek.Post, section: str) -> str:
-    return PREFIX + cek.format_reply([(post, section)], limit=4096 - len(PREFIX))
+    return cek.format_schedule(post) or cek.format_reply([(post, section)])
 
 
 async def check_once(state: State, fetch: Fetch, send: Send) -> int:

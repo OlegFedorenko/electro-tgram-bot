@@ -4,6 +4,7 @@ import os
 import sys
 
 from aiogram import Bot, Dispatcher
+from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from dotenv import load_dotenv
 
@@ -27,7 +28,7 @@ async def on_startup(bot: Bot, dispatcher: Dispatcher, state: State, interval: f
 
     async def send(chat_id: int, text: str) -> None:
         try:
-            await bot.send_message(chat_id, text, disable_web_page_preview=True)
+            await bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
         except TelegramForbiddenError as e:
             raise notifier.ChatGone() from e
         except TelegramBadRequest as e:
